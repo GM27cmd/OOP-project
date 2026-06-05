@@ -1,2 +1,0 @@
-# OOP-project
-Za teb
