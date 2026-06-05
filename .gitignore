@@ -1,0 +1,20 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Генерирани данни при изпълнение
+monitoring.db
+data/
+*.log
+*.json
+
+# Виртуална среда
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
