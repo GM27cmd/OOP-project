@@ -224,6 +224,120 @@ def main():
             print(f"  Последна прогноза: {last.risk_level.value} на {last.timestamp}")
     
     print("\n✨ Демонстрацията завърши. Вижте файловете в папка 'data' за логове и аларми.")
+    
+def interactive_mode(monitoring: MonitoringService, db: DatabaseManager):
+    """Интерактивен режим – потребителят въвежда метрики на ръка."""
+    print("\n🖥️ ИНТЕРАКТИВЕН РЕЖИМ – Въвеждане на метрики")
+    print("Ще бъдете питани за CPU, RAM и Disk (0-100). За да излезете, въведете 'quit'.\n")
+    
+    # Показваме наличните сървъри
+    servers = db.get_all_servers()
+    if not servers:
+        print("Няма сървъри в базата данни. Първо стартирайте демо режим или добавете сървър ръчно.")
+        return
+    
+    print("Налични сървъри:")
+    for s in servers:
+        print(f"  {s.id}: {s.name} ({s.ip})")
+    
+    try:
+        server_id = int(input("Изберете ID на сървър: "))
+        # Проверка дали сървърът съществува
+        server = db.get_server(server_id)
+        if not server:
+            print(f"Сървър с ID {server_id} не съществува.")
+            return
+    except ValueError:
+        print("Невалидно ID.")
+        return
+
+    while True:
+        cmd = input("\nВъведете 'metric' за нова метрика или 'quit' за изход: ").strip().lower()
+        if cmd == 'quit':
+            break
+        if cmd != 'metric':
+            print("Неразпозната команда. Въведете 'metric' или 'quit'.")
+            continue
+        
+        try:
+            cpu = float(input("CPU (%): "))
+            ram = float(input("RAM (%): "))
+            disk = float(input("Disk (%): "))
+        except ValueError:
+            print("Грешка: Въведете числа!")
+            continue
+        
+        # Създаване на метрика с текущ timestamp
+        metric = ServerMetric(server_id=server_id, cpu=cpu, ram=ram, disk=disk, timestamp=datetime.now())
+        
+        try:
+            risk, message = monitoring.process_metric(metric)
+            print(f"\n🤖 AI Прогноза: {risk.value}")
+            print(f"📝 Съобщение: {message}")
+            print("✅ Метриката е записана в базата данни и файловете.")
+        except DataValidationError as e:
+            print(f"❌ Грешка при валидация: {e}")
+        except ModelError as e:
+            print(f"❌ Грешка в AI модела: {e}")
+        except DatabaseError as e:
+            print(f"❌ Грешка в базата данни: {e}")
+
+def main():
+    print("🚀 AI СИСТЕМА ЗА МОНИТОРИНГ НА СЪРВЪР")
+    print("=" * 50)
+    print("Изберете режим:")
+    print("1. Демо режим (генериране на 100+ метрики, LINQ анализ)")
+    print("2. Интерактивен режим (ръчно въвеждане на метрики)")
+    print("3. Изход")
+    
+    choice = input("Вашият избор (1/2/3): ").strip()
+    if choice == '3':
+        print("Довиждане!")
+        return
+    
+    # Инициализация на компонентите (обща за двата режима)
+    db = DatabaseManager()
+    model = PredictionModel()
+    dispatcher = EventDispatcher()
+    alert_mgr = AlertManager()
+    logger = Logger()
+    
+    # Регистриране на слушатели
+    events_to_listen = ["on_failure_risk", "on_high_cpu_predicted", "on_memory_issue", "on_normal_state"]
+    for ev in events_to_listen:
+        dispatcher.register(ev, alert_mgr.handle_event)
+        dispatcher.register(ev, logger.handle_event)
+    
+    monitoring = MonitoringService(db, model, dispatcher)
+    
+    if choice == '1':
+        # Демо режим (съществуващата логика)
+        generate_synthetic_servers(db)
+        servers = db.get_all_servers()
+        all_metrics_for_export = []
+        for server in servers:
+            metrics = generate_metrics_for_server(server.id, count=35)
+            for m in metrics:
+                try:
+                    monitoring.process_metric(m)
+                    all_metrics_for_export.append(m)
+                except Exception as e:
+                    print(f"Грешка при обработка на метрика: {e}")
+        print(f"\n✅ Добавени са общо {len(all_metrics_for_export)} метрики в базата данни.")
+        export_metrics_to_json(all_metrics_for_export, METRICS_JSON_FILE)
+        loaded_metrics = load_metrics_from_json(METRICS_JSON_FILE)
+        print(f"📂 Заредени {len(loaded_metrics)} метрики от JSON файла.")
+        linq_analysis(db)
+        demo_prediction_and_events(db, monitoring, dispatcher)
+        print("\n✨ Демо режимът завърши.")
+    elif choice == '2':
+        # Увери се, че има поне един сървър в базата
+        if not db.get_all_servers():
+            print("Базата данни е празна. Добавяне на примерен сървър 'LocalServer'...")
+            db.add_server("LocalServer", "127.0.0.1")
+        interactive_mode(monitoring, db)
+    else:
+        print("Невалиден избор.")
 
 if __name__ == "__main__":
     main()
