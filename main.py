@@ -228,7 +228,9 @@ def main():
 def interactive_mode(monitoring: MonitoringService, db: DatabaseManager):
     """Интерактивен режим – потребителят въвежда метрики на ръка."""
     print("\n🖥️ ИНТЕРАКТИВЕН РЕЖИМ – Въвеждане на метрики")
-    print("Ще бъдете питани за CPU, RAM и Disk (0-100). За да излезете, въведете 'quit'.\n")
+    print("Команди: 'metric' - въвеждане на нова метрика")
+    print("         'threshold' - промяна на прага за CPU (live)")
+    print("         'quit' - изход\n")
     
     # Показваме наличните сървъри
     servers = db.get_all_servers()
@@ -242,7 +244,6 @@ def interactive_mode(monitoring: MonitoringService, db: DatabaseManager):
     
     try:
         server_id = int(input("Изберете ID на сървър: "))
-        # Проверка дали сървърът съществува
         server = db.get_server(server_id)
         if not server:
             print(f"Сървър с ID {server_id} не съществува.")
@@ -252,35 +253,49 @@ def interactive_mode(monitoring: MonitoringService, db: DatabaseManager):
         return
 
     while True:
-        cmd = input("\nВъведете 'metric' за нова метрика или 'quit' за изход: ").strip().lower()
+        cmd = input("\nВъведете команда (metric / threshold / quit): ").strip().lower()
         if cmd == 'quit':
             break
-        if cmd != 'metric':
-            print("Неразпозната команда. Въведете 'metric' или 'quit'.")
-            continue
+        elif cmd == 'metric':
+            try:
+                cpu = float(input("CPU (%): "))
+                ram = float(input("RAM (%): "))
+                disk = float(input("Disk (%): "))
+            except ValueError:
+                print("Грешка: Въведете числа!")
+                continue
+            
+            metric = ServerMetric(server_id=server_id, cpu=cpu, ram=ram, disk=disk, timestamp=datetime.now())
+            try:
+                risk, message = monitoring.process_metric(metric)
+                print(f"\n🤖 AI Прогноза: {risk.value}")
+                print(f"📝 Съобщение: {message}")
+                print("✅ Метриката е записана в базата данни и файловете.")
+            except DataValidationError as e:
+                print(f"❌ Грешка при валидация: {e}")
+            except ModelError as e:
+                print(f"❌ Грешка в AI модела: {e}")
+            except DatabaseError as e:
+                print(f"❌ Грешка в базата данни: {e}")
         
-        try:
-            cpu = float(input("CPU (%): "))
-            ram = float(input("RAM (%): "))
-            disk = float(input("Disk (%): "))
-        except ValueError:
-            print("Грешка: Въведете числа!")
-            continue
-        
-        # Създаване на метрика с текущ timestamp
-        metric = ServerMetric(server_id=server_id, cpu=cpu, ram=ram, disk=disk, timestamp=datetime.now())
-        
-        try:
-            risk, message = monitoring.process_metric(metric)
-            print(f"\n🤖 AI Прогноза: {risk.value}")
-            print(f"📝 Съобщение: {message}")
-            print("✅ Метриката е записана в базата данни и файловете.")
-        except DataValidationError as e:
-            print(f"❌ Грешка при валидация: {e}")
-        except ModelError as e:
-            print(f"❌ Грешка в AI модела: {e}")
-        except DatabaseError as e:
-            print(f"❌ Грешка в базата данни: {e}")
+        elif cmd == 'threshold':      # НОВО – промяна на прага на живо
+            print("\n📊 Текущи прагове на AI модела:")
+            model = monitoring.model   # взимаме модела от MonitoringService
+            print(f"   cpu_critical = {model.thresholds['cpu_critical']}")
+            print(f"   ram_warning  = {model.thresholds['ram_warning']}")
+            print(f"   disk_critical = {model.thresholds['disk_critical']}")
+            try:
+                new_cpu = float(input("Въведете нова стойност за cpu_critical (или 0 за да пропуснете): "))
+                if new_cpu > 0:
+                    model.update_threshold('cpu_critical', new_cpu)
+                    print(f"✅ Прагът cpu_critical е променен на {new_cpu}")
+                # Можеш да добавиш и промяна на другите прагове по същия начин
+            except ValueError:
+                print("Грешка: въведете число.")
+            except ModelError as e:
+                print(f"❌ {e}")
+        else:
+            print("Неразпозната команда. Използвайте 'metric', 'threshold' или 'quit'.")
 
 def main():
     print("🚀 AI СИСТЕМА ЗА МОНИТОРИНГ НА СЪРВЪР")
